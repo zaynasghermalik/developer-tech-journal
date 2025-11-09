@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
+import { useMutation } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/useAuth";
 import { Header } from "@/components/Header";
 import { MarkdownEditor } from "@/components/MarkdownEditor";
 import { TagInput } from "@/components/TagInput";
@@ -8,25 +10,73 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { isUnauthorizedError } from "@/lib/authUtils";
 
 export default function NewPost() {
   const [, setLocation] = useLocation();
+  const { user, isAuthenticated, isLoading } = useAuth();
   const { toast } = useToast();
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [tags, setTags] = useState<string[]>([]);
 
-  const mockUser = {
-    name: "Alex Johnson",
-    avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=alex"
-  };
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      toast({
+        title: "Unauthorized",
+        description: "You are logged out. Logging in again...",
+        variant: "destructive",
+      });
+      setTimeout(() => {
+        window.location.href = "/api/login";
+      }, 500);
+    }
+  }, [isAuthenticated, isLoading, toast]);
+
+  const createMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("/api/posts", "POST", {
+        title,
+        content,
+        tags,
+      });
+      return response;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/posts"] });
+      toast({
+        title: "Post published!",
+        description: "Your post has been published successfully",
+      });
+      setLocation("/");
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Error",
+        description: "Failed to publish post. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
 
   const handlePublish = () => {
     if (!title.trim()) {
       toast({
         title: "Title required",
         description: "Please add a title to your post",
-        variant: "destructive"
+        variant: "destructive",
       });
       return;
     }
@@ -34,17 +84,11 @@ export default function NewPost() {
       toast({
         title: "Content required",
         description: "Please write some content for your post",
-        variant: "destructive"
+        variant: "destructive",
       });
       return;
     }
-
-    console.log("Publishing post:", { title, content, tags });
-    toast({
-      title: "Post published!",
-      description: "Your post has been published successfully"
-    });
-    setLocation("/");
+    createMutation.mutate();
   };
 
   const handleDiscard = () => {
@@ -57,12 +101,19 @@ export default function NewPost() {
     }
   };
 
+  const displayName = user?.firstName || user?.email || "User";
+  const displayAvatar = user?.profileImageUrl;
+
+  if (isLoading) {
+    return null;
+  }
+
   return (
     <div className="min-h-screen flex flex-col">
       <Header
-        user={mockUser}
-        onSignIn={() => console.log("Sign in")}
-        onSignOut={() => console.log("Sign out")}
+        user={user ? { name: displayName, avatar: displayAvatar } : null}
+        onSignIn={() => window.location.href = "/api/login"}
+        onSignOut={() => window.location.href = "/api/logout"}
       />
       
       <main className="flex-1 container mx-auto px-4 py-6 max-w-6xl">
@@ -79,12 +130,17 @@ export default function NewPost() {
             <Button
               variant="outline"
               onClick={handleDiscard}
+              disabled={createMutation.isPending}
               data-testid="button-discard"
             >
               Discard
             </Button>
-            <Button onClick={handlePublish} data-testid="button-publish">
-              Publish
+            <Button
+              onClick={handlePublish}
+              disabled={createMutation.isPending}
+              data-testid="button-publish"
+            >
+              {createMutation.isPending ? "Publishing..." : "Publish"}
             </Button>
           </div>
         </div>

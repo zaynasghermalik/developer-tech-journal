@@ -2,13 +2,14 @@ import { Header } from "@/components/Header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { BookOpen, Code, Search, Tag } from "lucide-react";
+import { SiGithub } from "react-icons/si";
 
 export default function Landing() {
   return (
     <div className="min-h-screen">
       <Header
         user={null}
-        onSignIn={() => console.log("Sign in with GitHub")}
+        onSignIn={() => window.location.href = "/api/login"}
       />
       
       <main className="container mx-auto px-4 py-16 max-w-6xl">
@@ -24,7 +25,12 @@ export default function Landing() {
             Document your coding journey, share knowledge, and build a portfolio of your technical learnings.
             Write in Markdown, organize with tags, and grow as a developer.
           </p>
-          <Button size="lg" onClick={() => console.log("Sign in with GitHub")} data-testid="button-get-started">
+          <Button
+            size="lg"
+            onClick={() => window.location.href = "/api/login"}
+            data-testid="button-get-started"
+          >
+            <SiGithub className="h-5 w-5 mr-2" />
             Sign in with GitHub to Get Started
           </Button>
         </section>
@@ -100,7 +106,12 @@ export default function Landing() {
           <p className="text-muted-foreground mb-6 max-w-xl mx-auto">
             Join developers who are building their knowledge base, one post at a time.
           </p>
-          <Button size="lg" onClick={() => console.log("Sign in with GitHub")} data-testid="button-cta">
+          <Button
+            size="lg"
+            onClick={() => window.location.href = "/api/login"}
+            data-testid="button-cta"
+          >
+            <SiGithub className="h-5 w-5 mr-2" />
             Sign in with GitHub
           </Button>
         </section>

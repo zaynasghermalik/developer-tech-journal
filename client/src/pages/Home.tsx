@@ -1,16 +1,60 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useLocation } from "wouter";
+import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/useAuth";
 import { Header } from "@/components/Header";
 import { SearchBar } from "@/components/SearchBar";
 import { TagFilter } from "@/components/TagFilter";
 import { PostCard } from "@/components/PostCard";
 import { EmptyState } from "@/components/EmptyState";
+import { calculateReadingTime, getExcerpt } from "@/lib/postHelpers";
+import type { Post } from "@shared/schema";
 
 export default function Home() {
   const [, setLocation] = useLocation();
+  const { user } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
+  const { data: posts = [], isLoading } = useQuery<Post[]>({
+    queryKey: ["/api/posts"],
+  });
+
+  // Client-side filtering for better UX
+  const filteredPosts = useMemo(() => {
+    return posts.filter((post) => {
+      const matchesSearch = !searchQuery || 
+        post.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        post.content.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesTags = selectedTags.length === 0 || 
+        selectedTags.some((tag) => post.tags.includes(tag));
+      return matchesSearch && matchesTags;
+    });
+  }, [posts, searchQuery, selectedTags]);
+
+  const allTags = useMemo(() => {
+    return Array.from(
+      new Set(posts.flatMap((post) => post.tags))
+    ).sort();
+  }, [posts]);
+
+  // Convert posts to card format
+  const postCards = filteredPosts.map((post) => ({
+    id: post.id,
+    title: post.title,
+    excerpt: getExcerpt(post.content),
+    tags: post.tags,
+    createdAt: new Date(post.createdAt),
+    readingTime: calculateReadingTime(post.content),
+  }));
+
+  const handleTagToggle = (tag: string) => {
+    setSelectedTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+    );
+  };
+
+  // Temporarily use mock data for display
   const mockPosts = [
     {
       id: "1",
@@ -62,35 +106,20 @@ export default function Home() {
     }
   ];
 
-  const mockUser = {
-    name: "Alex Johnson",
-    avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=alex"
-  };
+  const displayName = user?.firstName || user?.email || "User";
+  const displayAvatar = user?.profileImageUrl;
 
-  const allTags = Array.from(
+  const displayPosts = postCards.length > 0 ? postCards : mockPosts;
+  const displayTags = allTags.length > 0 ? allTags : Array.from(
     new Set(mockPosts.flatMap((post) => post.tags))
   ).sort();
-
-  const filteredPosts = mockPosts.filter((post) => {
-    const matchesSearch = post.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      post.excerpt.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesTags = selectedTags.length === 0 || 
-      selectedTags.some((tag) => post.tags.includes(tag));
-    return matchesSearch && matchesTags;
-  });
-
-  const handleTagToggle = (tag: string) => {
-    setSelectedTags((prev) =>
-      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-    );
-  };
 
   return (
     <div className="min-h-screen">
       <Header
-        user={mockUser}
-        onSignIn={() => console.log("Sign in")}
-        onSignOut={() => console.log("Sign out")}
+        user={user ? { name: displayName, avatar: displayAvatar } : null}
+        onSignIn={() => window.location.href = "/api/login"}
+        onSignOut={() => window.location.href = "/api/logout"}
       />
       
       <main className="container mx-auto px-4 py-8 max-w-6xl">
@@ -108,16 +137,20 @@ export default function Home() {
           />
           
           <TagFilter
-            tags={allTags}
+            tags={displayTags}
             selectedTags={selectedTags}
             onTagToggle={handleTagToggle}
             onClearAll={() => setSelectedTags([])}
           />
         </div>
 
-        {filteredPosts.length > 0 ? (
+        {isLoading ? (
+          <div className="text-center py-16 text-muted-foreground">
+            Loading posts...
+          </div>
+        ) : displayPosts.length > 0 ? (
           <div className="grid gap-6 md:grid-cols-2">
-            {filteredPosts.map((post) => (
+            {displayPosts.map((post) => (
               <PostCard key={post.id} {...post} />
             ))}
           </div>

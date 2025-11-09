@@ -1,4 +1,6 @@
 import { useRoute, useLocation } from "wouter";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/useAuth";
 import { Header } from "@/components/Header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -6,6 +8,10 @@ import { ArrowLeft, Calendar, Clock, Edit, Trash2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { formatDistanceToNow } from "date-fns";
 import { useToast } from "@/hooks/use-toast";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { isUnauthorizedError } from "@/lib/authUtils";
+import { calculateReadingTime } from "@/lib/postHelpers";
+import type { Post } from "@shared/schema";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,87 +27,83 @@ import {
 export default function PostView() {
   const [, params] = useRoute("/post/:id");
   const [, setLocation] = useLocation();
+  const { user } = useAuth();
   const { toast } = useToast();
 
-  const mockPost = {
-    id: params?.id || "1",
-    title: "Understanding React Server Components",
-    content: `# Understanding React Server Components
+  const { data: post, isLoading } = useQuery<Post>({
+    queryKey: ["/api/posts", params?.id],
+    enabled: !!params?.id,
+  });
 
-React Server Components represent a fundamental shift in how we think about building React applications. They allow us to write components that run exclusively on the server, providing several key benefits.
+  const deleteMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest(`/api/posts/${params?.id}`, "DELETE");
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/posts"] });
+      toast({
+        title: "Post deleted",
+        description: "Your post has been deleted successfully",
+      });
+      setLocation("/");
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Error",
+        description: "Failed to delete post. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
 
-## Key Benefits
-
-1. **Zero Bundle Size**: Server Components don't add to your client bundle
-2. **Direct Database Access**: Access your database directly without an API layer
-3. **Automatic Code Splitting**: Each Server Component is automatically code-split
-
-## How They Work
-
-Server Components are rendered on the server and sent to the client as a serialized format. The client then reconstructs the UI without running the component code.
-
-\`\`\`javascript
-// ServerComponent.jsx (runs on server)
-async function ServerComponent() {
-  const data = await db.posts.findMany();
-  return (
-    <div>
-      {data.map(post => (
-        <PostCard key={post.id} post={post} />
-      ))}
-    </div>
-  );
-}
-\`\`\`
-
-## When to Use Them
-
-- **Data fetching**: Components that primarily fetch and display data
-- **Heavy dependencies**: When you have large libraries only needed for rendering
-- **Sensitive operations**: Operations that should never run on the client
-
-## Conclusion
-
-React Server Components are a powerful tool that can significantly improve your application's performance and developer experience. Start experimenting with them in your next project!`,
-    tags: ["react", "javascript", "web-development"],
-    createdAt: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000),
-    readingTime: 7,
-    author: {
-      name: "Alex Johnson",
-      avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=alex"
-    }
-  };
-
-  const mockUser = {
-    name: "Alex Johnson",
-    avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=alex"
-  };
-
-  const isAuthor = mockUser.name === mockPost.author.name;
+  const isAuthor = user && post && user.id === post.userId;
 
   const handleEdit = () => {
-    console.log("Edit post:", mockPost.id);
-    toast({
-      title: "Opening editor...",
-      description: "Redirecting to edit page"
-    });
+    setLocation(`/post/${params?.id}/edit`);
   };
 
   const handleDelete = () => {
-    console.log("Delete post:", mockPost.id);
-    toast({
-      title: "Post deleted",
-      description: "Your post has been deleted successfully"
-    });
-    setLocation("/");
+    deleteMutation.mutate();
   };
+
+  const displayName = user?.firstName || user?.email || "User";
+  const displayAvatar = user?.profileImageUrl;
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <p className="text-muted-foreground">Loading...</p>
+      </div>
+    );
+  }
+
+  if (!post) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <p className="text-muted-foreground">Post not found</p>
+      </div>
+    );
+  }
+
+  const readingTime = calculateReadingTime(post.content);
 
   return (
     <div className="min-h-screen">
       <Header
-        user={mockUser}
-        onSignIn={() => console.log("Sign in")}
-        onSignOut={() => console.log("Sign out")}
+        user={user ? { name: displayName, avatar: displayAvatar } : null}
+        onSignIn={() => window.location.href = "/api/login"}
+        onSignOut={() => window.location.href = "/api/logout"}
       />
       
       <main className="container mx-auto px-4 py-8 max-w-4xl">
@@ -118,22 +120,22 @@ React Server Components are a powerful tool that can significantly improve your 
         <article>
           <header className="mb-8 space-y-4">
             <h1 className="text-4xl font-bold leading-tight" data-testid="text-post-title">
-              {mockPost.title}
+              {post.title}
             </h1>
 
             <div className="flex items-center gap-4 text-sm text-muted-foreground">
               <div className="flex items-center gap-1">
                 <Calendar className="h-4 w-4" />
-                <span>{formatDistanceToNow(mockPost.createdAt, { addSuffix: true })}</span>
+                <span>{formatDistanceToNow(new Date(post.createdAt), { addSuffix: true })}</span>
               </div>
               <div className="flex items-center gap-1">
                 <Clock className="h-4 w-4" />
-                <span>{mockPost.readingTime} min read</span>
+                <span>{readingTime} min read</span>
               </div>
             </div>
 
             <div className="flex flex-wrap gap-2">
-              {mockPost.tags.map((tag) => (
+              {post.tags.map((tag) => (
                 <Badge key={tag} variant="secondary" data-testid={`badge-tag-${tag}`}>
                   {tag}
                 </Badge>
@@ -148,7 +150,12 @@ React Server Components are a powerful tool that can significantly improve your 
                 </Button>
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
-                    <Button variant="outline" size="sm" data-testid="button-delete">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={deleteMutation.isPending}
+                      data-testid="button-delete"
+                    >
                       <Trash2 className="h-4 w-4 mr-2" />
                       Delete
                     </Button>
@@ -171,7 +178,7 @@ React Server Components are a powerful tool that can significantly improve your 
           </header>
 
           <div className="prose prose-slate dark:prose-invert max-w-none" data-testid="div-post-content">
-            <ReactMarkdown>{mockPost.content}</ReactMarkdown>
+            <ReactMarkdown>{post.content}</ReactMarkdown>
           </div>
         </article>
       </main>
